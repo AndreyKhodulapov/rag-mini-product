@@ -1,0 +1,17 @@
+services:
+  api:
+    build: .
+    user: "${RAG_UID:-1000}:${RAG_GID:-1000}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./knowledge_base:/app/knowledge_base
+
+  worker:
+    build: .
+    user: "${RAG_UID:-1000}:${RAG_GID:-1000}"
+    command: ["python", "worker.py"]
+    environment:
+      - PDF_POLL_INTERVAL_SECONDS
+    volumes:
+      - ./knowledge_base:/app/knowledge_base

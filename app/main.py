@@ -8,14 +8,14 @@ from fastapi import FastAPI, HTTPException, UploadFile, status
 from pydantic import ValidationError
 
 from .constants import KNOWLEDGE_BASE, MAX_PDF_SIZE, MAX_REQUEST_SIZE, PDF_HEADER
-from .schemas import DocumentMetadata, UploadedDocument
+from .schemas import DocumentMetadata, ProcessedDocument, UploadedDocument
 
 app = FastAPI(title="RAG Mini Product")
 
 
 @app.get("/documents")
-def list_documents() -> list[str]:
-    filenames = []
+def list_documents() -> list[ProcessedDocument]:
+    documents = []
     for markdown_path in KNOWLEDGE_BASE.glob("*.md"):
         if not markdown_path.is_file():
             continue
@@ -27,9 +27,14 @@ def list_documents() -> list[str]:
             continue
 
         if metadata.text_length is not None and metadata.original_filename is not None:
-            filenames.append(metadata.original_filename)
+            documents.append(
+                ProcessedDocument(
+                    original_filename=metadata.original_filename,
+                    text_length=metadata.text_length,
+                )
+            )
 
-    return sorted(filenames)
+    return sorted(documents, key=lambda document: document.original_filename)
 
 
 @app.post(

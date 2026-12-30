@@ -27,7 +27,16 @@ curl -F 'file=@document.pdf' http://localhost:8000/documents
 curl http://localhost:8000/documents
 ```
 
-`GET /documents` returns a sorted JSON array of original filenames, for example `["Guide.pdf", "Отчёт.pdf"]`. A document appears once the worker has published its Markdown and recorded the text length. If no processed documents have a recorded original filename, the endpoint returns `[]`.
+`GET /documents` returns a JSON array sorted by `original_filename`. Each item includes `text_length`, the number of characters in the cleaned Markdown before the final newline.
+
+```json
+[
+  {"original_filename": "Guide.pdf", "text_length": 1250},
+  {"original_filename": "Отчёт.pdf", "text_length": 3460}
+]
+```
+
+A document appears once the worker has published its Markdown and recorded the text length. If no processed documents have a recorded original filename, the endpoint returns `[]`.
 
 ## Convert PDFs to Markdown
 

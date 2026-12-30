@@ -6,12 +6,20 @@ MARKDOWN_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 HORIZONTAL_SPACE = re.compile(r"[ \t]+")
 PAGE_FOOTER = re.compile(r"(?:\A|\n\n)[ \t]*(\d+)[ \t]*\Z")
 CONTENTS_HEADINGS = {"оглавление", "содержание", "contents", "table of contents"}
-CONTENTS_PAGE_REFERENCE = re.compile(r"[ \t]+\.(?:[ \t]*\.)+[ \t]*\d{1,4}(?=(?:\*{1,2})?[ \t]*$)")
+CONTENTS_PAGE_REFERENCE = re.compile(
+    r"[ \t]*(?:(?:\.[ \t]*){5,}|(?:…[ \t]*){2,})\d{1,4}(?=\*\*(?:[ \t]|$)|[ \t]*$)"
+)
+SPACED_PAGE_REFERENCE = re.compile(r"[ \t]*\.(?:[ \t]+\.)+[ \t]*\d{1,4}(?=(?:\*{1,2})?[ \t]*$)")
+EMPTY_BOLD = re.compile(r"(?<!\*)\*\*\s*\*\*(?!\*)")
 MISREAD_BULLET = re.compile(r"(?m)^```\n[ \t]+[oо○]\n```\n\n(?=[^\W\d]|[*_])")
 TABLE_DIVIDER = re.compile(r"\|[ :|-]+\|")
 BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
+NUMBERED_HEADING = re.compile(r"^\d+(?:\.\d+)+\.?[ \t]+|^\d+\.[ \t]+")
 HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+")
 INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
+UNDERSCORE_EMPHASIS = re.compile(
+    r"(?<![\w\\])(?P<marker>__?)(?=[^_\s])(?P<text>.+?)(?<![_\s\\])(?P=marker)(?!\w)"
+)
 MARKDOWN_LINK = re.compile(
     r"!?\[((?:[^\[\]\\]|\\.|\[[^\[\]]*\])*)\]\([ \t]*"
     r"""(?:<[^<>]*>|(?:[^\s()\\]|\\.|\([^()]*\))*)(?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\)"""
@@ -128,17 +136,62 @@ def clean_page_text(text: str, *, from_ocr: bool) -> str:
     return "\n".join(cleaned_lines)
 
 
-def _continues_prose(previous: str, line: str) -> bool:
+def _clean_extracted_line(line: str, *, contents: bool = False) -> str:
+    if line.startswith(("\t", "    ")) and not line.lstrip().startswith(("- ", "+ ", "* ")):
+        return line
+
+    def clean_fragment(fragment: str) -> str:
+        fragment = UNDERSCORE_EMPHASIS.sub(r"\g<text>", fragment)
+        without_reference = CONTENTS_PAGE_REFERENCE.sub("", fragment)
+        if contents:
+            without_reference = SPACED_PAGE_REFERENCE.sub("", without_reference)
+        if without_reference != fragment:
+            return EMPTY_BOLD.sub("", without_reference).rstrip()
+        return fragment
+
+    if not any(marker in line for marker in ("_", "..", ". ", ".\t", "…")):
+        return line
+    parts = []
+    offset = 0
+    for code in INLINE_CODE.finditer(line):
+        parts.append(clean_fragment(line[offset:code.start()]))
+        parts.append(code[0])
+        offset = code.end()
+    parts.append(clean_fragment(line[offset:]))
+    cleaned = "".join(parts)
+    if HEADING.match(cleaned) and not HEADING.match(line):
+        # A literal # inside italic text must not become an ATX heading.
+        start = cleaned.index("#")
+        return cleaned[:start] + "\\" + cleaned[start:]
+    return cleaned
+
+
+def _continues_prose(previous: str, line: str, *, across_blank: bool = True) -> bool:
+    if (
+        not previous or not line
+        or previous.lstrip().startswith(("|", "#", ">"))
+        or previous.startswith(("\t", "    "))
+        or previous.endswith(("  ", "\\"))
+    ):
+        return False
+
+    plain_line = BOLD.sub(r"\1", line)
+    plain_previous = BOLD.sub(r"\1", previous).strip()
+    bold_previous = not BOLD.sub("", previous).strip()
+    bold_line = not BOLD.sub("", line).strip()
+    numbered_heading = bool(NUMBERED_HEADING.match(plain_previous))
+    wrapped_heading = numbered_heading and bold_previous and bold_line and (
+        plain_previous.count("(") > plain_previous.count(")")
+    )
     return (
-        len(previous.strip()) >= 65
-        and line[:1].islower()
-        and not previous.startswith(("|", "#", ">", "\t", "    "))
-        and not previous.endswith(("  ", "\\", "**"))
-        and not previous.rstrip(' \t"»’”)]*_').endswith((".", "?", "!", "…", ":", ";", "-", "|"))
+        (not bold_previous or bold_line)
+        and (not across_blank or numbered_heading or len(plain_previous) >= 65)
+        and (plain_line[:1].islower() or (wrapped_heading and plain_line[:1].isalpha()))
+        and not plain_previous.rstrip(' \t"»’”)]*_').endswith((".", "?", "!", "…", ":", ";", "-", "|"))
     )
 
 
-def _reflow_page(text: str) -> str:
+def _reflow_page(text: str, *, contents: bool = False) -> str:
     bullet_count = len(MISREAD_BULLET.findall(text))
     if bullet_count >= 2:
         fence_lines = sum(bool(MARKDOWN_FENCE.match(line)) for line in text.split("\n"))
@@ -147,31 +200,47 @@ def _reflow_page(text: str) -> str:
 
     lines = []
     previous = ""
+    previous_italic = False
     fence = ""
     for line in text.split("\n"):
         next_fence = _fence_after(line, fence)
         if fence or next_fence:
             lines.append(line)
             previous = ""
-        elif line and _continues_prose(previous, line):
-            if not lines[-1]:
-                lines.pop()
-            lines[-1] = f"{lines[-1].rstrip()} {line}"
-            previous = line
+            previous_italic = False
         else:
-            lines.append(line)
-            if line:
-                previous = line
+            cleaned = _clean_extracted_line(line, contents=contents)
+            if line and not cleaned:
+                continue
+            italic = cleaned != line and bool(UNDERSCORE_EMPHASIS.match(line.lstrip()))
+            if previous and _continues_prose(
+                previous, cleaned, across_blank=not lines[-1] and not (previous_italic and italic)
+            ):
+                if not lines[-1]:
+                    lines.pop()
+                lines[-1] = f"{lines[-1].rstrip()} {cleaned}"
+            elif cleaned:
+                lines.append(cleaned)
+            elif lines and lines[-1]:
+                lines.append("")
+            if cleaned:
+                previous = lines[-1]
+                previous_italic = italic
         fence = next_fence
+    if not fence and lines and not lines[-1]:
+        lines.pop()
     return "\n".join(lines)
 
 
 def _contents_pages(pages: dict[int, str]) -> set[int]:
     contents = set()
     for number, text in sorted(pages.items()):
-        lines = text.split("\n")
+        lines = [UNDERSCORE_EMPHASIS.sub(r"\g<text>", line) for line in text.split("\n")]
         heading = any(line.strip(" #*:").casefold() in CONTENTS_HEADINGS for line in lines[:8])
-        references = sum(bool(CONTENTS_PAGE_REFERENCE.search(line)) for line in lines)
+        references = sum(
+            bool(CONTENTS_PAGE_REFERENCE.search(line) or SPACED_PAGE_REFERENCE.search(line))
+            for line in lines
+        )
         if references >= 2 and (heading or number - 1 in contents):
             contents.add(number)
     return contents
@@ -195,14 +264,14 @@ def normalize_pages(
 
     contents = _contents_pages(cleaned)
     for number, text in cleaned.items():
-        if number in contents:
-            cleaned[number] = (
-                "\n".join(CONTENTS_PAGE_REFERENCE.sub("", line) for line in text.split("\n"))
-                if include_contents else ""
-            )
-        else:
-            cleaned[number] = _reflow_page(text)
+        is_contents = number in contents
+        cleaned[number] = "" if is_contents and not include_contents else _reflow_page(text, contents=is_contents)
     return cleaned
+
+
+def normalize_extracted_markdown(markdown: str) -> str:
+    """Apply the page cleanup to Markdown already extracted from a PDF."""
+    return _reflow_page(clean_page_text(markdown, from_ocr=False))
 
 
 def join_pages(pages: dict[int, str]) -> str:
@@ -234,7 +303,7 @@ def to_embedding_text(markdown: str) -> str:
             lines.append(line)
             continue
 
-        line = _clean_inline_markup(line)
+        line = _clean_extracted_line(_clean_inline_markup(line))
         stripped = line.strip()
         if stripped.startswith("|") and stripped.endswith("|"):
             if not TABLE_DIVIDER.fullmatch(stripped):

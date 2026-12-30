@@ -5,11 +5,31 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, UploadFile, status
+from pydantic import ValidationError
 
-from constants import KNOWLEDGE_BASE, MAX_PDF_SIZE, MAX_REQUEST_SIZE, PDF_HEADER
-from schemas import DocumentMetadata, UploadedDocument
+from .constants import KNOWLEDGE_BASE, MAX_PDF_SIZE, MAX_REQUEST_SIZE, PDF_HEADER
+from .schemas import DocumentMetadata, UploadedDocument
 
 app = FastAPI(title="RAG Mini Product")
+
+
+@app.get("/documents")
+def list_documents() -> list[str]:
+    filenames = []
+    for markdown_path in KNOWLEDGE_BASE.glob("*.md"):
+        if not markdown_path.is_file():
+            continue
+
+        metadata_path = markdown_path.with_suffix(".json")
+        try:
+            metadata = DocumentMetadata.model_validate_json(metadata_path.read_bytes())
+        except (FileNotFoundError, ValidationError):
+            continue
+
+        if metadata.text_length is not None and metadata.original_filename is not None:
+            filenames.append(metadata.original_filename)
+
+    return sorted(filenames)
 
 
 @app.post(

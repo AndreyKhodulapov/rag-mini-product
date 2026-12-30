@@ -10,7 +10,7 @@ services:
   worker:
     build: .
     user: "${RAG_UID:-1000}:${RAG_GID:-1000}"
-    command: ["python", "worker.py"]
+    command: ["python", "-m", "app.worker"]
     environment:
       - PDF_POLL_INTERVAL_SECONDS
     volumes:

@@ -8,9 +8,9 @@ from time import sleep
 import pymupdf
 import pymupdf4llm
 
-from constants import DEFAULT_PDF_POLL_INTERVAL_SECONDS, KNOWLEDGE_BASE
-from schemas import DocumentMetadata
-from text_cleanup import join_pages, normalize_pages
+from .constants import DEFAULT_PDF_POLL_INTERVAL_SECONDS, KNOWLEDGE_BASE
+from .schemas import DocumentMetadata
+from .text_cleanup import join_pages, normalize_pages
 
 logger = logging.getLogger(__name__)
 

@@ -21,6 +21,14 @@ curl -F 'file=@document.pdf' http://localhost:8000/documents
 
 `POST /documents` checks the PDF header and accepts files up to 10 MB (10,000,000 bytes). It returns `201 Created` with the document ID, stored filename, original filename, and size. The upload writes `<id>.pdf` and a companion `<id>.json` with `original_filename` and an initially null `text_length` in `knowledge_base/` on the host. The endpoint returns `413` for oversized uploads and `415` for files without a PDF header.
 
+## List processed documents
+
+```sh
+curl http://localhost:8000/documents
+```
+
+`GET /documents` returns a sorted JSON array of original filenames, for example `["Guide.pdf", "Отчёт.pdf"]`. A document appears once the worker has published its Markdown and recorded the text length. If no processed documents have a recorded original filename, the endpoint returns `[]`.
+
 ## Convert PDFs to Markdown
 
 Start the API and the worker with a shared `knowledge_base/` directory from the project root.
@@ -35,7 +43,7 @@ To run the worker locally, install Tesseract with Russian and English language d
 ```sh
 brew install tesseract tesseract-lang
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python worker.py
+.venv/bin/python -m app.worker
 ```
 
 If you have downloaded the language data separately, set `TESSDATA_PREFIX` to the directory containing `rus.traineddata` and `eng.traineddata`. The Docker image includes both languages.

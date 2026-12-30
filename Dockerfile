@@ -12,7 +12,7 @@ RUN apt-get update \
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
 
-COPY constants.py main.py schemas.py worker.py ./
+COPY constants.py main.py schemas.py text_cleanup.py worker.py ./
 RUN mkdir knowledge_base
 
 EXPOSE 8000

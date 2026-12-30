@@ -8,3 +8,8 @@ class UploadedDocument(BaseModel):
     filename: str
     original_filename: str | None
     size_bytes: int
+
+
+class DocumentMetadata(BaseModel):
+    original_filename: str | None = None
+    text_length: int | None = None

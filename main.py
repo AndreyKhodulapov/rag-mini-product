@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, UploadFile, status
 
 from constants import KNOWLEDGE_BASE, MAX_PDF_SIZE, MAX_REQUEST_SIZE, PDF_HEADER
-from schemas import UploadedDocument
+from schemas import DocumentMetadata, UploadedDocument
 
 app = FastAPI(title="RAG Mini Product")
 
@@ -33,13 +33,22 @@ def upload_document(file: UploadFile) -> UploadedDocument:
 
     document_id = uuid4()
     filename = f"{document_id}.pdf"
+    metadata_path = KNOWLEDGE_BASE / f"{document_id}.json"
     KNOWLEDGE_BASE.mkdir(parents=True, exist_ok=True)
 
     with TemporaryDirectory(dir=KNOWLEDGE_BASE, prefix=".upload-") as temp_dir:
         temp_path = Path(temp_dir) / filename
+        temp_metadata = Path(temp_dir) / metadata_path.name
         with temp_path.open("wb") as destination:
             copyfileobj(file.file, destination)
-        temp_path.replace(KNOWLEDGE_BASE / filename)
+        metadata = DocumentMetadata(original_filename=file.filename)
+        temp_metadata.write_text(metadata.model_dump_json() + "\n", encoding="utf-8")
+        temp_metadata.replace(metadata_path)
+        try:
+            temp_path.replace(KNOWLEDGE_BASE / filename)
+        except OSError:
+            metadata_path.unlink(missing_ok=True)
+            raise
 
     return UploadedDocument(
         id=document_id,

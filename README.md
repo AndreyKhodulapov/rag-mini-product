@@ -19,7 +19,7 @@ Open Swagger UI at `http://localhost:8000/docs` or send a multipart request with
 curl -F 'file=@document.pdf' http://localhost:8000/documents
 ```
 
-`POST /documents` checks the PDF header and accepts files up to 10 MB (10,000,000 bytes). It returns `201 Created` with the document ID, stored filename, original filename, and size. Files are stored as `<id>.pdf` in `knowledge_base/` on the host. The endpoint returns `413` for oversized uploads and `415` for files without a PDF header.
+`POST /documents` checks the PDF header and accepts files up to 10 MB (10,000,000 bytes). It returns `201 Created` with the document ID, stored filename, original filename, and size. The upload writes `<id>.pdf` and a companion `<id>.json` with `original_filename` and an initially null `text_length` in `knowledge_base/` on the host. The endpoint returns `413` for oversized uploads and `415` for files without a PDF header.
 
 ## Convert PDFs to Markdown
 
@@ -40,4 +40,6 @@ brew install tesseract tesseract-lang
 
 If you have downloaded the language data separately, set `TESSDATA_PREFIX` to the directory containing `rus.traineddata` and `eng.traineddata`. The Docker image includes both languages.
 
-The worker scans immediately on startup and picks one PDF per pass. It waits 60 seconds by default after processing or an empty scan. Set `PDF_POLL_INTERVAL_SECONDS` to change the interval. The worker extracts digital text and runs OCR on pages with visual content and no text layer. It writes the available text to one `<id>.md` file with original page numbers and skips pages without text. The worker removes the PDF after publishing the Markdown. If conversion or publishing fails, the PDF stays in `knowledge_base/` and the worker logs the error.
+The worker scans immediately on startup and picks one PDF per pass. It waits 60 seconds by default after processing or an empty scan. Set `PDF_POLL_INTERVAL_SECONDS` to change the interval. The worker extracts digital text and runs OCR on pages with visual content and no text layer. It normalizes line endings and blank lines, collapses horizontal whitespace on OCR pages, and writes one `<id>.md` file with original page numbers. Pages without text are skipped.
+
+After conversion, `<id>.json` stores `text_length` as the sum of the cleaned page lengths in characters, excluding page markers and separators. A PDF placed directly in `knowledge_base/` without metadata gets `original_filename: null`. The worker removes the PDF after publishing the Markdown and updating its metadata. If conversion or publishing fails, the PDF stays in `knowledge_base/` and the worker logs the error.
